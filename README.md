@@ -8,7 +8,7 @@
 
 ## Requirements
 
-- **Node.js** 20+ (tested on Node 24). `npm` 11+. (Bun is also supported via `bun.lock`, but verification here used `npm`.)
+- **Node.js** 20.19–20.x or 22.12+ (required by the locked Mongoose and Vite React plugin dependencies). Use `npm` or Bun (`bun.lock` is included).
 - A modern browser. Geolocation, Web Speech API, Cache Storage/IndexedDB, and service workers require a secure context (`localhost` or HTTPS).
 - Optional: **MongoDB** (local or Atlas). Optional: **OpenCelliD** API key. Optional: **OpenWeatherMap** API key. The app works without all of these (see [Fallbacks](#fallbacks)).
 - Outbound network access to the public services it calls: OSRM (`router.project-osrm.org`), OpenStreetMap tiles, Overpass API, OpenCelliD, Open-Meteo, OpenWeatherMap. No service is guaranteed; every external call has a graceful fallback.
@@ -71,7 +71,7 @@ Per route, ConnectPath shows: `distance`, `duration`, `signalStrength`, `routeHe
 - **`bestProvider`** (`Jio` | `Airtel` | `Vi` | `BSNL`) is a heuristic label, **not** a measured carrier-quality ranking and not an endorsement.
 - **`routeHealth`** = modelled score, reduced 10% if severe/rain weather.
 - **`deadZones`** are estimated from tower proximity (real tower mode) or synthetic (predicted mode); not verified field measurements.
-- **`ConnectivityTimeline`** shows an honest **flat average** baseline + **real** detected dead zones; it does **not** show a per-segment measured scan.
+- **`ConnectivityTimeline`** shows an honest **flat average** baseline plus model-derived dead-zone markers from the route data: based on tower proximity when OpenCelliD data is available, and synthetic in predicted mode. It does **not** show a per-segment measured scan.
 - **Route geometry.** Real road geometry comes from **OSRM** public demo. `connectivity`/`emergency` are **synthetic offsets** of the base polyline, not separately routed roads. On OSRM failure a **synthetic fallback line** is used. `distance`/`duration` are **estimates** (straight-line `baseDistance` `haversine`, `/40 km/h`, scaled `*0.98/1.12/1.08`, `*0.85/1.05/1.02`); OSRM's own route distance/duration are **not** used. Distance/time are not guaranteed accurate.
 
 ### Weather (`RouteWeatherSummary`)
@@ -80,7 +80,7 @@ Per route, ConnectPath shows: `distance`, `duration`, `signalStrength`, `routeHe
 
 ### Points of interest (`PointOfInterest`)
 
-`fetchPointsOfInterest`. **Overpass API** (fuel/restaurant/rest_area/hotel) **combined with a static Telangana-highway POI list** used as fallback when Overpass is slow/empty. `distanceKm` computed. **No fabricated `rating` or `amenities`.** Static fallback entries are not verified live businesses. `recommendedStops` for trips `>120 min`. (`POI address`/`name` fall back to generic labels.)
+`fetchPointsOfInterest`. **Overpass API** (fuel/restaurant/rest_area/hotel) results are merged with a static Telangana-highway POI list on each query; the static entries also provide results when Overpass is slow, empty, or unavailable. `distanceKm` is computed. **No fabricated `rating` or `amenities`.** Static entries are not verified live businesses. `recommendedStops` are added for trips `>120 min`. (`POI address`/`name` fall back to generic labels.)
 
 ### Prediction accuracy & feedback
 
@@ -100,7 +100,7 @@ Per route, ConnectPath shows: `distance`, `duration`, `signalStrength`, `routeHe
 ### Offline cache & PWA
 
 - **`offlineCache`.** Cached route `connectpath_cached_route` (geometry compressed ~1.1m, turn estimate, timestamp); clear/resume. Saved paths local. **`isRouteCached`.**
-- **`offlineTileService`.** `downloadRouteOfflineMap` downloads OSM tiles (zoom 8–12, corridor-padded, concurrent=3, rate-limited) into CacheStorage **`connectpath-offline-tiles-v1`** + IndexedDB `connectpath_offline_maps_db`. Size estimates ~13 KB/tile. Not guaranteed offline completeness.
+- **`offlineTileService`.** `downloadRouteOfflineMap` downloads OSM tiles (zoom 8–12, corridor-padded, batches of 3 concurrent requests) into CacheStorage **`connectpath-offline-tiles-v1`** + IndexedDB `connectpath_offline_maps_db`. Size estimates ~13 KB/tile. Not guaranteed offline completeness.
 - **Service worker** `public/sw.js`. Shell cache `connectpath-shell-v1`; tile cache `connectpath-offline-tiles-v1`; network-first app; offline tile fallback 1px; `activate` preserves `connectpath-offline-tiles-v1`. **`manifest.json`** + real `pwa-192x192.png` / `pwa-512x512.png` / `pwa-maskable-512x512.png` / `icon.svg`. **`PWAInstallButton`**. **`SettingsModal`.**
 - Offline maps still need downloaded tiles; app shell + saved route work offline; **route calculation + weather + community + saved-route sync need network**.
 
@@ -137,7 +137,7 @@ Per route, ConnectPath shows: `distance`, `duration`, `signalStrength`, `routeHe
 | `deadZones` | no tower within 2km (real mode) | synthetic (predicted) | shown as detected/estimated |
 | `bestProvider` | — | heuristic | not measured ranking |
 | weather | OWM / Open-Meteo | synthetic fallback | not a guarantee |
-| POIs | Overpass real + static fallback | static list not verified | no fabricated `rating`/`amenities` |
+| POIs | Overpass results merged with static list | static list not verified live businesses | no fabricated `rating`/`amenities` |
 | prediction accuracy | recorded user feedback | none (0/no-data) | not independently verified |
 | journey analytics | recorded real route values | `deadZoneMins` = predicted `expectedDurationMins` | recorded |
 | community reports | user-submitted | none seeded | unverified crowdsourced |
@@ -158,7 +158,7 @@ Per route, ConnectPath shows: `distance`, `duration`, `signalStrength`, `routeHe
 | Routing | OSRM public demo | synthetic fallback line + synthetic scoring; `dataSource:'predicted'` |
 | Tower data | OpenCelliD | `dataSource:'predicted'`; no real towers |
 | Weather | OpenWeatherMap → `/api/weather` → Open-Meteo | synthetic clear/seasonal fallback |
-| POIs | Overpass | static Telangana POI list; `[]` if none |
+| POIs | Overpass results merged with static Telangana POIs | static entries still contribute when Overpass is unavailable; `[]` if none are in range |
 | Saved routes | MongoDB | `localStorage` + in-memory |
 | Community | MongoDB | in-memory (empty) |
 | Offline | service worker + caches | offline shell, cached route, downloaded tiles |
@@ -243,7 +243,7 @@ ConnectPath/
 │   │   ├── routingService.ts       getThemedRoutes, fetchOSRMRoute, enrichRoutes
 │   │   ├── cellTowerService.ts     OpenCelliD proxy, calculateSignalStrength, findDeadZones, haversine
 │   │   ├── weatherService.ts       getRouteWeather, adjustHealthScoreForWeather, synthetic fallback
-│   │   ├── pointsOfInterestService.ts  Overpass + static fallback, getRecommendedStops
+│   │   ├── pointsOfInterestService.ts  Overpass + merged static POIs, getRecommendedStops
 │   │   ├── telanganaSignalData.ts  synthetic Telangana route model (dataSource:'predicted')
 │   │   ├── telanganaLocations.ts / indiaLocations.ts / themedLocationNames.ts  place names + coords + i18n names
 │   │   ├── offlineCache.ts         cached route + saved paths + formatting
@@ -272,7 +272,7 @@ ConnectPath/
 - **Prototype; not safe for emergency or safety-critical navigation.** Signal/connectivity, distance, time, weather, POIs, and prediction accuracy are **estimates**; do not rely on them for safety. `EmergencyPanel` provides real public numbers but ConnectPath itself is not emergency software; always keep offline emergency info.
 - **No real-time signal measurement.** Nothing measures your actual cellular network during a trip; `signalStrength` etc. are modelled. `ConnectivityTimeline` is schematic.
 - **Synthetic route variants & predicted mode.** `connectivity`/`emergency` are offsets of real OSRM, not separately routed real roads; `dataSource:'predicted'` uses synthetic scoring; OSRM/OpenCelliD/Overpass/weather fallbacks are synthetic. When `dataSource:'predicted'`, numbers are **not** measured.
-- **No authentication / authorization.** Community posts, voting, saved routes, gamification, feedback, journeys are not tied to a verified user; `userId` is client-supplied; anyone can read/write. Not multi-user safe. CORS not configured. No rate limiting. No input length limits. No HTML sanitization beyond React. Persisted shapes vary DB vs in-memory.
+- **No authentication / authorization.** Community posts, voting, saved routes, gamification, feedback, journeys are not tied to a verified user; `userId` is client-supplied; anyone can read/write. Not multi-user safe. CORS not configured. No rate limiting. The JSON body parser has a 1 MB limit; `/api/reports` trims and truncates `locationName` to 200 characters and `description` to 1,000. Other routes validate their own required fields but have no comparable shared field-length cap. No HTML sanitization beyond React. Persisted shapes vary DB vs in-memory.
 - **No real convoy.** `ConvoyPanel` is a labelled **demo** with sample data; no pairing/live location/mesh.
 - **`Send Live Location` is a WhatsApp draft**, not automatic live-location sharing; user reviews + sends; no location coordinates injected by ConnectPath.
 - **No cross-user gamification/leaderboard backend; no seeded points.** No `Web Push`. No offline sync queue. 
