@@ -24,7 +24,7 @@ npm install            # or: bun install
 # 2. Configure environment
 cp .env.example .env   # then edit .env; NEVER commit .env or real secrets
 
-# 3. Run in development (Express + Vite middleware, hot reload)
+# 3. Run in development (Express + Vite middleware)
 npm run dev            # http://localhost:3000  (PORT overrides)
 
 # 4. Build for production
@@ -39,7 +39,7 @@ npm run preview        # preview the built frontend with Vite
 npm run clean          # remove dist/ and server.js (cross-platform)
 ```
 
-- `npm run dev` runs `tsx server.ts`; in non-production it attaches **Vite in middleware mode** and serves the SPA. `npm start` serves the built `dist/` and runs production mode (`NODE_ENV=production` **or** `npm start`).
+- `npm run dev` runs `tsx server.ts`; in non-production it attaches **Vite in middleware mode** and serves the SPA. HMR is intentionally disabled by `server.ts` (`hmr: false`), so use a full reload during development. `npm start` serves the built `dist/` and runs production mode (`NODE_ENV=production` **or** `npm start`).
 - `PORT` (default `3000`). `NODE_ENV=production`.
 - `GET /api/health` returns `{ "status": "ok", "environment": ... }` to verify the server.
 
